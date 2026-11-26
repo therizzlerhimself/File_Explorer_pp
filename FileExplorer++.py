@@ -243,22 +243,22 @@ limit_frame.pack(pady=10)
 limit_row = tk.Frame(limit_frame)
 limit_row.pack()
 
-tk.Label(limit_row, text="Max results:", font=("Segoe UI",11)).pack(side="left",padx=(0,5))
+tk.Label(limit_row, text="Max results:", font=("Segoe UI",15)).pack(side="left",padx=(0,8))
 
-limit_entry = tk.Entry(limit_row, font=("Segoe UI", 12), width=6)
+limit_entry = tk.Entry(limit_row, font=("Segoe UI", 16), width=7)
 limit_entry.insert(0, str(MAX_RESULTS))
 limit_entry.pack(side="left", padx=(0, 5))
 limit_entry.bind("<Return>", lambda event: apply_limit())
 
-tk.Button(limit_row, text="Apply", font=("Segoe UI", 10), command=apply_limit).pack(side="left")
+tk.Button(limit_row, text="Apply", font=("Segoe UI", 14), command=apply_limit).pack(side="left")
 
 #Small note under the row
-limit_note = tk.Label(limit_frame, text="Higher limits can slow down searches.", font=("Segoe UI", 8), fg="gray")
+limit_note = tk.Label(limit_frame, text="Higher limits can slow down searches.", font=("Segoe UI", 12), fg="gray")
 limit_note.pack()
 
 #-------------SEARCH BAR-----------------------
 # An entry is a one-line text box the user can tyoe in 
-search_entry = tk.Entry (search_frame, font = ("Segoe UI", 14), width = 50)
+search_entry = tk.Entry (search_frame, font = ("Segoe UI", 18), width = 60)
 search_entry.pack(side="left", padx=(0, 10)) #places it on the left and space between 
 
 #Pressing enter also accessess the search bar
@@ -277,8 +277,8 @@ filters_frame.pack(pady=5)
 filter_vars = {}
 for name in list(FILE_TYPES) + ["Folders"]:
     var = tk.BooleanVar()
-    box = tk.Checkbutton(filters_frame, text=name, variable=var, font=("Segoe UI",11))
-    box.pack(side="left",padx=8)
+    box = tk.Checkbutton(filters_frame, text=name, variable=var, font=("Segoe UI",15))
+    box.pack(side="left",padx=12)
     filter_vars[name] = var
 
 #--------------------SEARCHING LABEL--------------------------------
@@ -300,7 +300,7 @@ scrollbar.pack(side="right", fill = "y")
 #The text widget is where results will be shown 
 results_box = tk.Text(
     results_frame,
-    font= ("Segoe UI", 12),
+    font= ("Segoe UI", 18),
     yscrollcommand=scrollbar.set, #box tells the scrollbar how far it scrolled
     state = "disabled"           #locks, user cant type
 )
