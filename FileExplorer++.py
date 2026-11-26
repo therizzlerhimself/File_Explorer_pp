@@ -1,0 +1,333 @@
+#----------------IMPORTS----------------
+import tkinter as tk  #GUI library for python
+from pathlib import Path #library that helps with working with folders/files and their paths
+import os #lets the program talk to the operating system (open files, etc.)
+import threading      #Lets the program run code in the background
+import queue          #a safe way to pass the data between threads
+import time
+
+
+#----------------WINDOW SETUP-----------
+window = tk.Tk() #creates the main window
+window.title("File Explorer ++") #text in the title bar
+window.geometry("1200x800") #window size: width x height in pixels
+
+#---------------SETTINGS----------------
+SEARCH_FOLDER = Path.home()
+MAX_RESULTS = 1000
+
+
+#---------------SEARCH STATE---------------
+results_queue = queue.Queue()       #information is put here, then the windows reads it
+stop_flag = threading.Event()       #when "set", the running search stops
+search_id = 0                       #Which search is current (ignores leftovers from old searches)
+
+searching = False 
+start_time = 0
+
+
+#File taps for filtering 
+FILE_TYPES = {
+    "Images":    [".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp"],
+    "Videos":    [".mp4", ".mov", ".avi", ".mkv"],
+    "Audio":     [".mp3", ".wav", ".ogg", ".flac"],
+    "Documents": [".pdf", ".docx", ".txt", ".pptx", ".xlsx"],
+    "Code":      [".py", ".js", ".html", ".css", ".cpp", ".h"],
+    "Programs":  [".exe", ".msi", ".bat", ".lnk"],
+    "Archives":  [".zip",".rar",".7z"],
+}
+
+#-----------------TITLE--------------------
+# A label is just a piece of text shown in the window
+title_label = tk.Label(  
+    window,                               #which window is in 
+    text = "File Explorer ++",            #text to show
+    font =("Segoe UI", 35, "bold"),       #(font name, size, style)
+    fg ="black"                        # fg = foreground = text color
+)
+title_label.pack(pady=20) #pack () places it in the window; pady = vertical space
+
+
+#--------------HIGHLIGHT FUNCTION------------------
+#Colors every search word inside the text that was just inserted 
+def highlight_words(starts_index,text,words):
+    lower_text = text.lower()                       #compare in lowercase, so capitals still match
+
+    for word in words:                              
+        pos = 0                                     #where to start looking in the text 
+        while True:
+            found = lower_text.find(word, pos)       #find the word, starting from pos 
+            if found == -1:                         #-1 means "not found anymore"
+                break
+
+
+            #Turn the position in the string into a position in the Text widget
+            tag_start = f"{starts_index}+{found}c"                      #start + found characters
+            tag_end =f"{starts_index}+{found+len(word)}c"               #End of the word
+
+            results_box.tag_add("highlight", tag_start, tag_end)
+            pos = found + len(word)                                     #continue searching after this match
+
+
+            
+#-------------SEARCHER FUNCTION------------------
+def the_searcher(my_id, words, active):
+    count = 0
+
+    try:
+        for item in SEARCH_FOLDER.rglob("*"):
+            if my_id != search_id:
+                return
+
+            name = item.name.lower()
+            if all(word in name for word in words):
+                is_folder = item.is_dir()
+
+                if active:
+                    allowed = False
+                    if is_folder and "Folders" in active:
+                        allowed = True
+                    elif not is_folder:
+                        ext = item.suffix.lower()
+                        for type_name in active:
+                            if type_name in FILE_TYPES and ext in FILE_TYPES[type_name]:
+                                allowed = True
+                    if not allowed:
+                        continue
+
+                kind = "[Folder]" if is_folder else "[File]"
+                results_queue.put((my_id, "result", f"{kind} {item}\n", words))
+                count += 1 
+
+                if count >= MAX_RESULTS:
+                    break
+    except (PermissionError, OSError):
+        pass
+
+    results_queue.put((my_id, "done", count, words))
+
+
+
+#------------------------ CHECK QUEUE (runs on the main thread) ------------------------------
+def check_queue():
+    global searching
+    results_box.config(state="normal")
+
+    while not results_queue.empty():
+        my_id, kind, data, words = results_queue.get()
+
+        if my_id != search_id:
+            continue
+
+        if kind == "result":
+            line_start = results_box.index("end-1c")
+            results_box.insert(tk.END, data, "card")         #"card" = the box style
+            highlight_words(line_start, data, words)
+            results_box.insert(tk.END, "\n", "gap")          #small gap between cards
+        elif kind == "done":
+            took = time.time() -start_time
+            results_box.insert("1.0", f"Found {data} results in {took:.1f} seconds\n\n")
+            searching = False
+
+    results_box.config(state="disabled")
+    window.after(40, check_queue)
+
+#----------------------ANIMATED DOTS------------------------------
+#Runs every 200ms. Shows "Searching (seconds)..." with 1-3 dots
+def animate_dots():
+    if searching:
+        elapsed = time.time() - start_time
+        dots = int(elapsed * 2.5) % 3 + 1
+        searching_label.config(text=f"Searching ({elapsed:.1f} seconds){'.' * dots}")
+    else:
+        searching_label.config(text="")
+    window.after(50, animate_dots)
+
+#---------------------SEARCH FUNCTION (button/ Enter)----------------------------
+def do_search():
+    global search_id, searching, start_time
+
+    words = search_entry.get().lower().split()
+
+    stop_flag.set()
+    search_id += 1
+    my_id = search_id
+
+    results_box.config(state="normal")
+    results_box.delete("1.0",tk.END)
+
+    if not words:
+        searching = False
+        results_box.insert(tk.END, "Type something to search.\n")
+        results_box.config(state="disabled")
+        return
+
+    results_box.config(state="disabled")
+
+    active = [name for name, var in filter_vars.items() if var.get()]
+
+    stop_flag.clear()
+    searching = True
+    start_time = time.time()
+    threading.Thread(target=the_searcher, args=(my_id, words, active), daemon=True).start()
+
+
+#------------------- OPEN FUNCTION -----------------------
+#Runs when you click a result card
+def open_results(event):
+    index = results_box.index(f"@{event.x},{event.y}")
+    line = results_box.get(f"{index} linestart", f"{index} lineend")
+
+    if line.startswith("[File] "):
+        path = line[len("[File] "):]
+    elif line.startswith("[Folder] "):
+        path = line[len("[Folder] "):]
+    else:
+        return "break"              #clicked the "Found X results" line or a gap
+
+    try:
+        os.startfile(path)
+    except OSError as error:
+        print("Could not open:", error)
+
+    return "break"                  #stops tkinter from selecting text on click
+
+
+
+#------------------- HOVER FUNCTIONS -----------------------
+#Runs every time the mouse moves over the results box
+def on_hover(event):
+    results_box.tag_remove("hover", "1.0", tk.END)       #un-hover everything first
+    index = results_box.index(f"@{event.x},{event.y}")   #which line is the mouse on?
+    line = results_box.get(f"{index} linestart", f"{index} lineend")
+
+    if line.startswith("[File] ") or line.startswith("[Folder] "):
+        #lineend+1c includes the newline, so the colour covers the full width
+        results_box.tag_add("hover", f"{index} linestart", f"{index} lineend+1c")
+
+#Runs when the mouse leaves the results box
+def clear_hover(event):
+    results_box.tag_remove("hover", "1.0", tk.END)
+
+
+#-------------------------APPLY LIMIT FUNCTION---------------------------
+#Runs when you click apply or press enter in the limit box
+def apply_limit():
+    global MAX_RESULTS
+
+    try:
+        new_limit = int(limit_entry.get())
+        if new_limit <1:
+            raise ValueError
+    except ValueError:
+        limit_entry.delete(0,tk.END)
+        limit_entry.insert(0,str(MAX_RESULTS))
+        limit_note.config(text=f"Enter a whole number, 1 or higher", fg="red")
+        return
+    MAX_RESULTS = new_limit
+    limit_note.config(text=f"Limit set to {MAX_RESULTS}. Higher limits can slow down searches, use with caution", fg="gray")
+
+
+
+
+#------------SEARCH ROW------------------------
+# frame, invisible container. For the button and search bar 
+search_frame = tk.Frame(window)
+search_frame.pack(pady=10)  #the frame itself is stacked under the title
+
+#--------------------------- LIMIT BOX -----------------------------
+limit_frame = tk.Frame(search_frame)
+limit_frame.pack(pady=10)
+
+#Top row: labelm, number box and apply button
+limit_row = tk.Frame(limit_frame)
+limit_row.pack()
+
+tk.Label(limit_row, text="Max results:", font=("Segoe UI",11)).pack(side="left",padx=(0,5))
+
+limit_entry = tk.Entry(limit_row, font=("Segoe UI", 12), width=6)
+limit_entry.insert(0, str(MAX_RESULTS))
+limit_entry.pack(side="left", padx=(0, 5))
+limit_entry.bind("<Return>", lambda event: apply_limit())
+
+tk.Button(limit_row, text="Apply", font=("Segoe UI", 10), command=apply_limit).pack(side="left")
+
+#Small note under the row
+limit_note = tk.Label(limit_frame, text="Higher limits can slow down searches.", font=("Segoe UI", 8), fg="gray")
+limit_note.pack()
+
+#-------------SEARCH BAR-----------------------
+# An entry is a one-line text box the user can tyoe in 
+search_entry = tk.Entry (search_frame, font = ("Segoe UI", 14), width = 50)
+search_entry.pack(side="left", padx=(0, 10)) #places it on the left and space between 
+
+#Pressing enter also accessess the search bar
+search_entry.bind("<Return>", lambda event: do_search())
+
+#-------------- SEARCH BUTTON -------------------
+search_button = tk.Button(search_frame, text = "Search", font = ("Segoe UI", 12), command = do_search)
+search_button.pack(side="left")
+
+#-------------------- FILTERS ROW-----------------------------
+#Creates filter boxes
+filters_frame = tk.Frame(window)
+filters_frame.pack(pady=5)
+
+#Checkboxes logic for the filter boxes
+filter_vars = {}
+for name in list(FILE_TYPES) + ["Folders"]:
+    var = tk.BooleanVar()
+    box = tk.Checkbutton(filters_frame, text=name, variable=var, font=("Segoe UI",11))
+    box.pack(side="left",padx=8)
+    filter_vars[name] = var
+
+#--------------------SEARCHING LABEL--------------------------------
+searching_label = tk.Label(window, text="", font=("Segoe UI", 20), fg="gray")
+searching_label.pack()
+
+
+
+
+#---------------- RESULTS AREA-------------------
+#A frame to hold the results box and its scrollbar side by side
+results_frame = tk.Frame(window)
+results_frame.pack (fill="both", expand = True, padx=20, pady=20)
+
+#the scrollbar goes on the right
+scrollbar = tk.Scrollbar(results_frame)
+scrollbar.pack(side="right", fill = "y")
+
+#The text widget is where results will be shown 
+results_box = tk.Text(
+    results_frame,
+    font= ("Segoe UI", 12),
+    yscrollcommand=scrollbar.set, #box tells the scrollbar how far it scrolled
+    state = "disabled"           #locks, user cant type
+)
+#Normal pointer instead of the text-editing I-beam
+results_box.config(cursor="arrow")
+
+#The order matters: tags created later win when styles clash
+results_box.tag_configure("card", background="#e8e8e8", relief="solid", borderwidth=1, lmargin1=10, lmargin2=10)
+results_box.tag_configure("gap", font=("Segoe UI", 4))                      #tiny line = small space
+results_box.tag_configure("hover", background="darkgray", foreground="black")
+results_box.tag_configure("highlight", background="darkblue", foreground="white")
+
+results_box.pack(side="left", fill="both", expand=True)
+
+results_box.bind("<Button-1>", open_results)          #single click opens (no more double click)
+results_box.bind("<B1-Motion>", lambda e: "break")    #stops drag-selecting text
+results_box.bind("<Motion>", on_hover)
+results_box.bind("<Leave>", clear_hover)
+
+
+scrollbar.config(command=results_box.yview)  #Scrollbar tells boxes to move when dragged
+
+
+
+#---------------START THE APP -------------------
+#this line of code has to stay at the end of everything
+#it keeps waiting for clicks or keypresses
+check_queue()
+animate_dots()
+window.mainloop()
