@@ -5,6 +5,8 @@ import os #lets the program talk to the operating system (open files, etc.)
 import threading      #Lets the program run code in the background
 import queue          #a safe way to pass the data between threads
 import time
+import json
+
 
 
 #----------------WINDOW SETUP-----------
@@ -227,7 +229,70 @@ def apply_limit():
     MAX_RESULTS = new_limit
     limit_note.config(text=f"Limit set to {MAX_RESULTS}. Higher limits can slow down searches, use with caution", fg="gray")
 
+#------------------------ THEMES ---------------------------
+THEMES = {
+    "light": {"bg": "#f0f0f0", "fg": "black", "entry_bg": "white", "button_bg": "#e1e1e1",
+              "card": "#e8e8e8", "hover": "darkgray", "hl_bg": "darkblue", "hl_fg": "white"},
+    "dark":  {"bg": "#1e1e1e", "fg": "#f0f0f0", "entry_bg": "#2d2d2d", "button_bg": "#3a3a3a",
+              "card": "#2b2b2b", "hover": "#4a4a4a", "hl_bg": "#1f6feb", "hl_fg": "white"},
+}
+current_theme = "light"
 
+#Where the choice is saved: a small file in the user's home folder
+SETTINGS_FILE = Path.home() / ".file_explorer_pp_settings.json"
+
+#Reads the saved theme. Falls back to light if there is no file yet.
+def load_theme():
+    try:
+        data = json.loads(SETTINGS_FILE.read_text())
+        return "dark" if data.get("theme") == "dark" else "light"
+    except Exception:
+        return "light"
+
+#Writes the chosen theme to the file
+def save_theme(name):
+    try:
+        SETTINGS_FILE.write_text(json.dumps({"theme": name}))
+    except OSError:
+        pass
+
+#Repaints every widget with the chosen theme
+def apply_theme(name):
+    global current_theme
+    current_theme = name
+    t = THEMES[name]
+
+    window.config(bg=t["bg"])
+
+    for frame in (search_frame, limit_frame, limit_row, filters_frame, results_frame):
+        frame.config(bg=t["bg"])
+
+    for label in (title_label, limit_label):
+        label.config(bg=t["bg"], fg=t["fg"])
+    limit_note.config(bg=t["bg"])
+    searching_label.config(bg=t["bg"])
+
+    for entry in (search_entry, limit_entry):
+        entry.config(bg=t["entry_bg"], fg=t["fg"], insertbackground=t["fg"])
+
+    for button in (search_button, apply_button):
+        button.config(bg=t["button_bg"], fg=t["fg"],
+                      activebackground=t["hover"], activeforeground=t["fg"])
+
+    for box in check_boxes + [theme_check]:
+        box.config(bg=t["bg"], fg=t["fg"], selectcolor=t["entry_bg"],
+                   activebackground=t["bg"], activeforeground=t["fg"])
+
+    results_box.config(bg=t["entry_bg"], fg=t["fg"])
+    results_box.tag_configure("card", background=t["card"], foreground=t["fg"])
+    results_box.tag_configure("hover", background=t["hover"], foreground=t["fg"])
+    results_box.tag_configure("highlight", background=t["hl_bg"], foreground=t["hl_fg"])
+
+#Runs when the Dark mode tick box is clicked
+def toggle_theme():
+    name = "dark" if dark_var.get() else "light"
+    apply_theme(name)
+    save_theme(name)
 
 
 #------------SEARCH ROW------------------------
@@ -239,18 +304,20 @@ search_frame.pack(pady=10)  #the frame itself is stacked under the title
 limit_frame = tk.Frame(search_frame)
 limit_frame.pack(pady=10)
 
-#Top row: labelm, number box and apply button
+#Top row: label, number box and apply button
 limit_row = tk.Frame(limit_frame)
 limit_row.pack()
 
-tk.Label(limit_row, text="Max results:", font=("Segoe UI",15)).pack(side="left",padx=(0,8))
+limit_label = tk.Label(limit_row, text="Max results:", font=("Segoe UI", 15))
+limit_label.pack(side="left", padx=(0, 8))
 
 limit_entry = tk.Entry(limit_row, font=("Segoe UI", 16), width=7)
 limit_entry.insert(0, str(MAX_RESULTS))
 limit_entry.pack(side="left", padx=(0, 5))
 limit_entry.bind("<Return>", lambda event: apply_limit())
 
-tk.Button(limit_row, text="Apply", font=("Segoe UI", 14), command=apply_limit).pack(side="left")
+apply_button = tk.Button(limit_row, text="Apply", font=("Segoe UI", 14), command=apply_limit)
+apply_button.pack(side="left")
 
 #Small note under the row
 limit_note = tk.Label(limit_frame, text="Higher limits can slow down searches.", font=("Segoe UI", 12), fg="gray")
@@ -274,12 +341,15 @@ filters_frame = tk.Frame(window)
 filters_frame.pack(pady=5)
 
 #Checkboxes logic for the filter boxes
+check_boxes = []
 filter_vars = {}
 for name in list(FILE_TYPES) + ["Folders"]:
     var = tk.BooleanVar()
     box = tk.Checkbutton(filters_frame, text=name, variable=var, font=("Segoe UI",15))
     box.pack(side="left",padx=12)
     filter_vars[name] = var
+    check_boxes.append(box)
+
 
 #--------------------SEARCHING LABEL--------------------------------
 searching_label = tk.Label(window, text="", font=("Segoe UI", 20), fg="gray")
@@ -325,9 +395,16 @@ scrollbar.config(command=results_box.yview)  #Scrollbar tells boxes to move when
 
 
 
+#---------------DARK MODE TICK BOX (top right corner)-------------------
+dark_var = tk.BooleanVar(value=(load_theme() == "dark"))
+
+theme_check = tk.Checkbutton(window, text="Dark mode", variable=dark_var,
+                             font=("Segoe UI", 14), command=toggle_theme)
+theme_check.place(relx=1.0, x=-15, y=15, anchor="ne")
+
+apply_theme(load_theme())                                   #start with the saved theme
+
 #---------------START THE APP -------------------
-#this line of code has to stay at the end of everything
-#it keeps waiting for clicks or keypresses
 check_queue()
 animate_dots()
 window.mainloop()
