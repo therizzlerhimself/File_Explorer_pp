@@ -4,9 +4,9 @@ from pathlib import Path #library that helps with working with folders/files and
 import os #lets the program talk to the operating system (open files, etc.)
 import threading      #Lets the program run code in the background
 import queue          #a safe way to pass the data between threads
-import time
-import json
-
+import time           #for displaying time taken to find answers
+import json           #to remember dark mode or light mode
+from tkinter import filedialog   #for "pick a folder" popup window
 
 
 #----------------WINDOW SETUP-----------
@@ -15,7 +15,7 @@ window.title("File Explorer ++") #text in the title bar
 window.geometry("1200x800") #window size: width x height in pixels
 
 #---------------SETTINGS----------------
-SEARCH_FOLDER = Path.home()
+search_root = None    #None = whole PC, otherwise the folder the user picked
 MAX_RESULTS = 1000
 
 
@@ -73,41 +73,45 @@ def highlight_words(starts_index,text,words):
 
             
 #-------------SEARCHER FUNCTION------------------
-def the_searcher(my_id, words, active):
+def the_searcher(my_id, words, active, roots):
     count = 0
+    limit_reached = False
 
-    try:
-        for item in SEARCH_FOLDER.rglob("*"):
-            if my_id != search_id:
-                return
+    for root in roots:
+        if limit_reached:
+            break
+        try:
+            for item in root.rglob("*"):
+                if my_id != search_id:
+                    return
 
-            name = item.name.lower()
-            if all(word in name for word in words):
-                is_folder = item.is_dir()
+                name = item.name.lower()
+                if all(word in name for word in words):
+                    is_folder = item.is_dir()
 
-                if active:
-                    allowed = False
-                    if is_folder and "Folders" in active:
-                        allowed = True
-                    elif not is_folder:
-                        ext = item.suffix.lower()
-                        for type_name in active:
-                            if type_name in FILE_TYPES and ext in FILE_TYPES[type_name]:
-                                allowed = True
-                    if not allowed:
-                        continue
+                    if active:
+                        allowed = False
+                        if is_folder and "Folders" in active:
+                            allowed = True
+                        elif not is_folder:
+                            ext = item.suffix.lower()
+                            for type_name in active:
+                                if type_name in FILE_TYPES and ext in FILE_TYPES[type_name]:
+                                    allowed = True
+                        if not allowed:
+                            continue
 
-                kind = "[Folder]" if is_folder else "[File]"
-                results_queue.put((my_id, "result", f"{kind} {item}\n", words))
-                count += 1 
+                    kind = "[Folder]" if is_folder else "[File]"
+                    results_queue.put((my_id, "result", f"{kind} {item}\n", words))
+                    count += 1
 
-                if count >= MAX_RESULTS:
-                    break
-    except (PermissionError, OSError):
-        pass
+                    if count >= MAX_RESULTS:
+                        limit_reached = True
+                        break
+        except (PermissionError, OSError):
+            pass            #this drive/folder had a problem, move on to the next one
 
     results_queue.put((my_id, "done", count, words))
-
 
 
 #------------------------ CHECK QUEUE (runs on the main thread) ------------------------------
@@ -171,7 +175,8 @@ def do_search():
     stop_flag.clear()
     searching = True
     start_time = time.time()
-    threading.Thread(target=the_searcher, args=(my_id, words, active), daemon=True).start()
+    roots = get_roots()                            #read the choice here, on the main thread
+    threading.Thread(target=the_searcher, args=(my_id, words, active, roots), daemon=True).start()
 
 
 #------------------- OPEN FUNCTION -----------------------
@@ -264,10 +269,10 @@ def apply_theme(name):
 
     window.config(bg=t["bg"])
 
-    for frame in (search_frame, limit_frame, limit_row, filters_frame, results_frame):
+    for frame in (search_frame, limit_frame, limit_row, filters_frame, results_frame, folder_frame):
         frame.config(bg=t["bg"])
 
-    for label in (title_label, limit_label):
+    for label in (title_label, limit_label, folder_title, folder_label):
         label.config(bg=t["bg"], fg=t["fg"])
     limit_note.config(bg=t["bg"])
     searching_label.config(bg=t["bg"])
@@ -275,7 +280,7 @@ def apply_theme(name):
     for entry in (search_entry, limit_entry):
         entry.config(bg=t["entry_bg"], fg=t["fg"], insertbackground=t["fg"])
 
-    for button in (search_button, apply_button):
+    for button in (search_button, apply_button, choose_button, whole_button):
         button.config(bg=t["button_bg"], fg=t["fg"],
                       activebackground=t["hover"], activeforeground=t["fg"])
 
@@ -294,6 +299,34 @@ def toggle_theme():
     apply_theme(name)
     save_theme(name)
 
+
+#-------------------- FOLDER CHOOSING -----------------------
+#Returns the list of places to search
+def get_roots():
+    if search_root is not None:
+        return [search_root]                       #only the chosen folder
+
+    if os.name == "nt":                            #Windows: every drive that exists (C:, D:, ...)
+        letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+        return [Path(f"{l}:/") for l in letters if os.path.exists(f"{l}:/")]
+    return [Path("/")]                             #Mac/Linux: the top of the file system
+
+#Opens the folder picker popup
+def choose_folder():
+    global search_root
+    chosen = filedialog.askdirectory(title="Choose a folder to search")
+    if chosen:                                     #empty if the user pressed Cancel
+        search_root = Path(chosen)
+        shown = str(search_root)
+        if len(shown) > 45:
+            shown = "..." + shown[-42:]            #shorten very long paths
+        folder_label.config(text=shown)
+
+#Goes back to searching the whole PC
+def reset_folder():
+    global search_root
+    search_root = None
+    folder_label.config(text="Whole PC")
 
 #------------SEARCH ROW------------------------
 # frame, invisible container. For the button and search bar 
@@ -334,6 +367,24 @@ search_entry.bind("<Return>", lambda event: do_search())
 #-------------- SEARCH BUTTON -------------------
 search_button = tk.Button(search_frame, text = "Search", font = ("Segoe UI", 12), command = do_search)
 search_button.pack(side="left")
+
+
+#-------------------- FOLDER ROW -----------------------------
+folder_frame = tk.Frame(window)
+folder_frame.pack(pady=5)
+
+folder_title = tk.Label(folder_frame, text="Search in:", font=("Segoe UI", 15))
+folder_title.pack(side="left", padx=(0, 8))
+
+folder_label = tk.Label(folder_frame, text="Whole PC", font=("Segoe UI", 15, "bold"))
+folder_label.pack(side="left", padx=(0, 12))
+
+choose_button = tk.Button(folder_frame, text="Choose folder...", font=("Segoe UI", 12), command=choose_folder)
+choose_button.pack(side="left", padx=(0, 6))
+
+whole_button = tk.Button(folder_frame, text="Whole PC", font=("Segoe UI", 12), command=reset_folder)
+whole_button.pack(side="left")
+
 
 #-------------------- FILTERS ROW-----------------------------
 #Creates filter boxes
