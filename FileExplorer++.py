@@ -2,6 +2,8 @@
 import tkinter as tk  #GUI library for python
 from pathlib import Path #library that helps with working with folders/files and their paths
 import os #lets the program talk to the operating system (open files, etc.)
+import sys #opening folders or files for other operative systems
+import subprocess
 import threading      #Lets the program run code in the background
 import queue          #a safe way to pass the data between threads
 import time           #for displaying time taken to find answers
@@ -12,7 +14,7 @@ from tkinter import filedialog   #for "pick a folder" popup window
 #----------------WINDOW SETUP-----------
 window = tk.Tk() #creates the main window
 window.title("File Explorer ++") #text in the title bar
-window.geometry("1200x800") #window size: width x height in pixels
+window.geometry("1500x950") #window size: width x height in pixels
 
 #---------------SETTINGS----------------
 search_root = None    #None = whole PC, otherwise the folder the user picked
@@ -193,10 +195,15 @@ def open_results(event):
         return "break"              #clicked the "Found X results" line or a gap
 
     try:
-        os.startfile(path)
+        if sys.platform == "win32":
+            os.startfile(path)
+        elif sys.platform == "darwin":
+            subprocess.run(["open", path])
+        else:
+            subprocess.run(["xdg-open", path])
     except OSError as error:
         print("Could not open:", error)
-
+    
     return "break"                  #stops tkinter from selecting text on click
 
 
@@ -269,7 +276,7 @@ def apply_theme(name):
 
     window.config(bg=t["bg"])
 
-    for frame in (search_frame, limit_frame, limit_row, filters_frame, results_frame, folder_frame):
+    for frame in (top_row,search_frame, limit_frame, limit_row, filters_frame, results_frame, folder_frame):
         frame.config(bg=t["bg"])
 
     for label in (title_label, limit_label, folder_title, folder_label):
@@ -318,8 +325,8 @@ def choose_folder():
     if chosen:                                     #empty if the user pressed Cancel
         search_root = Path(chosen)
         shown = str(search_root)
-        if len(shown) > 45:
-            shown = "..." + shown[-42:]            #shorten very long paths
+        if len(shown) > 30:
+            shown = "..." + shown[-25:]            #shorten very long paths
         folder_label.config(text=shown)
 
 #Goes back to searching the whole PC
@@ -328,16 +335,42 @@ def reset_folder():
     search_root = None
     folder_label.config(text="Whole PC")
 
-#------------SEARCH ROW------------------------
-# frame, invisible container. For the button and search bar 
-search_frame = tk.Frame(window)
-search_frame.pack(pady=10)  #the frame itself is stacked under the title
+#------------TOP ROW (folder | search bar | limit box)------------
+#Frames placed with side="left" line up left to right in the order they are created
+top_row = tk.Frame(window)
+top_row.pack(pady=10)
 
-#--------------------------- LIMIT BOX -----------------------------
-limit_frame = tk.Frame(search_frame)
-limit_frame.pack(pady=10)
+#-------------------- FOLDER COLUMN (left) -----------------------------
+folder_frame = tk.Frame(top_row)
+folder_frame.pack(side="left", padx=(0, 250))
 
-#Top row: label, number box and apply button
+folder_title = tk.Label(folder_frame, text="Search in:", font=("Segoe UI", 15))
+folder_title.pack()
+
+folder_label = tk.Label(folder_frame, text="Whole PC", font=("Segoe UI", 15, "bold"))
+folder_label.pack(pady=2)
+
+choose_button = tk.Button(folder_frame, text="Choose folder...", font=("Segoe UI", 12), command=choose_folder)
+choose_button.pack(pady=2)
+
+whole_button = tk.Button(folder_frame, text="Whole PC", font=("Segoe UI", 12), command=reset_folder)
+whole_button.pack(pady=2)
+
+#-------------------- SEARCH COLUMN (middle) -----------------------------
+search_frame = tk.Frame(top_row)
+search_frame.pack(side="left")
+
+search_entry = tk.Entry(search_frame, font=("Segoe UI", 18), width=30)
+search_entry.pack(side="left", padx=(0, 10))
+search_entry.bind("<Return>", lambda event: do_search())
+
+search_button = tk.Button(search_frame, text="Search", font=("Segoe UI", 12), command=do_search)
+search_button.pack(side="left")
+
+#-------------------- LIMIT BOX (right) -----------------------------
+limit_frame = tk.Frame(top_row)
+limit_frame.pack(side="left", padx=(250, 0))
+
 limit_row = tk.Frame(limit_frame)
 limit_row.pack()
 
@@ -352,38 +385,10 @@ limit_entry.bind("<Return>", lambda event: apply_limit())
 apply_button = tk.Button(limit_row, text="Apply", font=("Segoe UI", 14), command=apply_limit)
 apply_button.pack(side="left")
 
-#Small note under the row
-limit_note = tk.Label(limit_frame, text="Higher limits can slow down searches.", font=("Segoe UI", 12), fg="gray")
+#wraplength makes long notes wrap onto a second line instead of stretching the row
+limit_note = tk.Label(limit_frame, text="Higher limits can slow down searches.",
+                      font=("Segoe UI", 12), fg="gray", wraplength=280)
 limit_note.pack()
-
-#-------------SEARCH BAR-----------------------
-# An entry is a one-line text box the user can tyoe in 
-search_entry = tk.Entry (search_frame, font = ("Segoe UI", 18), width = 60)
-search_entry.pack(side="left", padx=(0, 10)) #places it on the left and space between 
-
-#Pressing enter also accessess the search bar
-search_entry.bind("<Return>", lambda event: do_search())
-
-#-------------- SEARCH BUTTON -------------------
-search_button = tk.Button(search_frame, text = "Search", font = ("Segoe UI", 12), command = do_search)
-search_button.pack(side="left")
-
-
-#-------------------- FOLDER ROW -----------------------------
-folder_frame = tk.Frame(window)
-folder_frame.pack(pady=5)
-
-folder_title = tk.Label(folder_frame, text="Search in:", font=("Segoe UI", 15))
-folder_title.pack(side="left", padx=(0, 8))
-
-folder_label = tk.Label(folder_frame, text="Whole PC", font=("Segoe UI", 15, "bold"))
-folder_label.pack(side="left", padx=(0, 12))
-
-choose_button = tk.Button(folder_frame, text="Choose folder...", font=("Segoe UI", 12), command=choose_folder)
-choose_button.pack(side="left", padx=(0, 6))
-
-whole_button = tk.Button(folder_frame, text="Whole PC", font=("Segoe UI", 12), command=reset_folder)
-whole_button.pack(side="left")
 
 
 #-------------------- FILTERS ROW-----------------------------
