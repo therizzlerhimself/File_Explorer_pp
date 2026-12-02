@@ -2,6 +2,9 @@
 
 Tired of your Windows File Explorer not helping you find your files? If so this program is perfect for you.&#32;
 
+## Download
+
+[Download File Explorer ++ v1.0](https://github.com/therizzlerhimself/File_Explorer_pp/releases/tag/v1.0)
 ## Features
 
 - Search by name, in any order and any capitalization
